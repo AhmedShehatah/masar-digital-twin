@@ -46,7 +46,7 @@ export function CompareView({ main, left, right, night, hidden, basemap }: {
     const e = eng.current
     if (!e) return
     let alive = true
-    Promise.all([e.ready(), loadYear(left)]).then(([, fc]) => { if (alive) e.showYear(fc, true) })
+    Promise.all([e.ready(), loadYear(left)]).then(([, fc]) => { if (alive) { e.setImageryYear(left); e.showYear(fc, true) } })
     return () => { alive = false }
   }, [left])
   useEffect(() => { eng.current?.ready().then(() => eng.current?.setNight(night)) }, [night])

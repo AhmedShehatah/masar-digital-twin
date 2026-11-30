@@ -2,7 +2,8 @@ import { Plus, Minus, Navigation2, Maximize } from 'lucide-react'
 import { useCam } from '../useCam'
 import type { CampusEngine } from '../map/engine'
 
-export function Hud({ engine }: { engine: CampusEngine | null }) {
+/** `compact` drops the coordinates readout (the explore screen keeps only the controls) */
+export function Hud({ engine, compact }: { engine: CampusEngine | null; compact?: boolean }) {
   const cam = useCam(engine)
   return (
     <div className="hud">
@@ -14,10 +15,10 @@ export function Hud({ engine }: { engine: CampusEngine | null }) {
         </button>
         <button className="tool" onClick={() => engine?.overview()} title="الحرم كاملًا"><Maximize size={16} /></button>
       </div>
-      <div className="coords glass">
+      {!compact && <div className="coords glass">
         <div><b>{cam.lat.toFixed(5)}</b>°N &nbsp; <b>{cam.lng.toFixed(5)}</b>°E</div>
         <div>Z <b>{cam.zoom.toFixed(1)}</b> · PITCH <b>{cam.pitch.toFixed(0)}°</b> · BRG <b>{((cam.bearing + 360) % 360).toFixed(0)}°</b></div>
-      </div>
+      </div>}
     </div>
   )
 }

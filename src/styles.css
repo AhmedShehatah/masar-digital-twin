@@ -178,6 +178,11 @@ a.tool { text-decoration: none; }
 .ana-years { display: inline-flex; gap: 4px; margin-inline-start: 6px; flex-wrap: wrap; }
 .ana-years button { padding: 1px 8px; border-radius: 6px; font-size: 12px; background: rgba(245,181,68,.15); color: var(--gold-2); }
 .ana-years button:hover { background: rgba(245,181,68,.3); }
+.ana-yearbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: rgba(0,0,0,.25); margin-bottom: 4px; }
+.ana-yearbar button { padding: 6px 0; border-radius: 7px; font-size: 12.5px; color: #c9d3e3; transition: background .15s, color .15s, opacity .15s; }
+.ana-yearbar button:hover { background: rgba(255,255,255,.08); color: #fff; }
+.ana-yearbar button.on { background: rgba(245,181,68,.2); color: var(--gold-2); box-shadow: 0 0 0 1px rgba(245,181,68,.35) inset; }
+.ana-yearbar button.dim { opacity: .38; }
 .ana-op { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 11px; color: var(--muted); }
 .ana-op input { flex: 1; accent-color: var(--gold); }
 .ana-vec { padding: 0 8px 8px 8px; margin-inline-start: 20px; }
@@ -208,6 +213,8 @@ a.tool { text-decoration: none; }
 .story .yy { font-family: var(--num); font-size: 22px; font-weight: 600; color: var(--gold-2); }
 .story .tt { font-family: var(--display); font-size: 17px; }
 .story .ll { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sat-date { margin-inline-start: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.sat-date + .mini-stats { margin-inline-start: 18px; }
 .mini-stats { display: flex; gap: 18px; margin-inline-start: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .mini-stats b { font-family: var(--num); color: var(--text); font-size: 14px; font-weight: 600; margin-inline-end: 4px; }
 
@@ -332,9 +339,13 @@ a.tool { text-decoration: none; }
 
 /* ---------- mobile ---------- */
 @media (max-width: 860px) {
-  .search-btn { min-width: 0; width: 46px; padding: 0; justify-content: center; }
+  .search-btn { min-width: 0; width: 46px; padding: 0; justify-content: center; flex-shrink: 0; }
   .search-btn .lbl-t, .search-btn .kbd { display: none; }
   .tool .lbl-t { display: none; }
+  /* more tools than the screen is wide: the bar scrolls sideways instead of running off the screen */
+  .tools { min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none; }
+  .tools::-webkit-scrollbar { display: none; }
+  .tools .tool { flex: none; }
   .brand .t2 { display: none; }
   .brand { padding: 6px 12px 6px 8px; }
   .topbar { top: 10px; right: 10px; left: 10px; gap: 8px; }
@@ -873,4 +884,28 @@ a.tool { text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .t-sky, .t-glow, .t-ring { animation: none !important; }
+}
+
+/* ---------- explore (calm first screen) ---------- */
+.topbar .search-btn, .topbar .tools { transition: opacity .8s ease; }
+.app.explore .search-btn, .app.explore .tools { opacity: 0; pointer-events: none; }
+.app.explore .lbl { pointer-events: none; cursor: default; }
+.enter-btn {
+  position: absolute; bottom: 28px; left: 50%; z-index: 15; translate: -50% 0;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 14px 28px; border-radius: 99px; font-size: 17px; font-weight: 600; font-family: var(--body);
+  background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #1a1205;
+  box-shadow: 0 10px 36px -8px rgba(245,181,68,.75), 0 0 0 1px rgba(255,217,138,.6) inset;
+  animation: enter-in 0.8s cubic-bezier(.2,.8,.2,1) both, enter-glow 2.8s ease-in-out 0.8s infinite;
+  transition: transform .15s;
+}
+.enter-btn:hover { transform: scale(1.04); }
+@keyframes enter-in { from { opacity: 0; translate: -50% 12px; } to { opacity: 1; translate: -50% 0; } }
+@keyframes enter-glow {
+  0%, 100% { box-shadow: 0 10px 36px -8px rgba(245,181,68,.75), 0 0 0 1px rgba(255,217,138,.6) inset; }
+  50% { box-shadow: 0 10px 48px -4px rgba(245,181,68,.95), 0 0 0 1px rgba(255,217,138,.8) inset; }
+}
+@media (max-width: 600px) {
+  /* sits above the map credits button in the bottom corner */
+  .enter-btn { width: calc(100% - 32px); bottom: 60px; }
 }

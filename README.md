@@ -4,8 +4,9 @@ A 3D digital twin of the New Sohag University campus (Al-Kawamel), built from th
 
 **What it does**
 - Cinematic opening: the globe spins, then the camera dives onto the campus and the buildings rise as 1,165 lights switch on.
+- Explore first: after the intro every visit opens on a calm 2026 map with building names only; the gold "الخريطة التفاعلية" button opens the full interactive map. `?skip`, `?gallery` and `?team` go straight in.
 - 3D satellite map with every building raised to its real height, glowing roads and a night lighting layer.
-- Time machine: switch between 2006, 2011, 2016, 2021 and 2026, or press ▶ to watch the campus grow.
+- Time machine: switch between 2006, 2011, 2016, 2021 and 2026, or press ▶ to watch the campus grow. The satellite base map changes with the year, using past imagery from Esri World Imagery Wayback (`SAT_BY_YEAR` in `src/map/basemaps.ts`). Esri has nothing older than February 2010 here, so 2006 uses its own image built from ASTER and Landsat 5 scenes of late 2006 (15 m, `scripts/build_imagery_2006.py`). The time bar shows the date each image was captured.
 - Before/after slider ("قارن"): two years side by side with a draggable divider. Both sides move together in 3D, and a bar shows what changed (light poles, km of roads, built area).
 - Building cards: photos, real height, footprint, measured size, first year the building appears, and every floor and room. You can search for a room inside a building.
 - **Shortest path** ("اتجاهات"): routes between any two points (gates, buildings, rooms, a point picked on the map, or your GPS location) along the 2026 road network. Shows a glowing animated route, distance, walking and driving time, and steps. Open it from the building card ("اتجاهات إلى هنا") or ask the assistant ("من البوابة 1 إلى معمل 309"). The road graph is built by `scripts/build_data.py` into `public/data/roads.json`, and routing runs in the browser (`src/route/router.ts`).

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
-import { AnimatePresence } from 'motion/react'
-import { Search, Layers, BarChart3, Moon, Sun, Clapperboard, Navigation, Images, Users } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Search, Layers, BarChart3, Moon, Sun, Clapperboard, Navigation, Images, Users, Sparkles, Download, ScanSearch } from 'lucide-react'
 import { CampusEngine } from './map/engine'
 import { DEFAULT_BASEMAP, isBasemap, type BasemapId } from './map/basemaps'
 import {
@@ -10,6 +10,7 @@ import {
 } from './data'
 import { Intro, Arrival, Loader } from './components/Intro'
 import { LayersPanel } from './components/LayersPanel'
+import { AnalysisPanel } from './components/AnalysisPanel'
 import { TimeMachine } from './components/TimeMachine'
 import { BuildingDrawer } from './components/BuildingDrawer'
 import { SearchPalette, type SearchHit } from './components/SearchPalette'
@@ -23,10 +24,16 @@ import { Gallery } from './components/Gallery'
 import { Team } from './components/Team'
 import type { Intent, RouteTarget } from './voice/intents'
 
-type Phase = 'loading' | 'intro' | 'arrive' | 'ready'
+/** explore: the calm look-only 2026 map every visit opens on; ready: the full interactive map */
+type Phase = 'loading' | 'intro' | 'arrive' | 'explore' | 'ready'
+
+/** links that open a specific view go straight to the interactive map */
+const BYPASS_EXPLORE = ['skip', 'gallery', 'team'].some((k) => new URLSearchParams(location.search).has(k))
+const AFTER_INTRO: Phase = BYPASS_EXPLORE ? 'ready' : 'explore'
 
 /** the campus animation made in Revit, hosted on YouTube */
 const REVIT_VIDEO = 'https://youtu.be/rz2ZdWoGuWQ'
+const KMZ_FOLDER = 'https://drive.google.com/drive/folders/1GFz3MIcPu88U9KdXqPIvOrJ6eZeIAZCz?usp=sharing'
 
 const BASEMAP_KEY = 'masar.basemap'
 const savedBasemap = (): BasemapId => {
@@ -49,11 +56,12 @@ export default function App() {
   const [basemap, setBasemap] = useState<BasemapId>(savedBasemap)
   const [analysis, setAnalysis] = useState<AnalysisIndex | null>(null)
   const [ana, setAna] = useState<AnalysisState>(ANALYSIS_OFF)
-  const [panel, setPanel] = useState<'layers' | 'stats' | null>(null)
+  const [panel, setPanel] = useState<'layers' | 'stats' | 'analysis' | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [sel, setSel] = useState<Selection | null>(null)
   const [hover, setHover] = useState<{ f: CampusFeature; x: number; y: number } | null>(null)
   const [closeZoom, setCloseZoom] = useState(false)
+  const [farZoom, setFarZoom] = useState(false)
   const [eng, setEng] = useState<CampusEngine | null>(null)
   const [touring, setTouring] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -98,7 +106,7 @@ export default function App() {
         setSel(full ? { feature: full } : null)
       },
       onHover: (f, x, y) => setHover(f ? { f, x, y } : null),
-      onMove: (s) => setCloseZoom(s.zoom > 15.2),
+      onMove: (s) => { setCloseZoom(s.zoom > 15.2); setFarZoom(s.zoom < 14) },
     })
     engine.current = eng
     setEng(eng)
@@ -113,8 +121,8 @@ export default function App() {
         eng.skipIntro(); eng.setNight(false); setPhase('ready')
       } else {
         setPhase('intro')
-        eng.intro(() => setPhase('arrive')).then(() => {
-          window.setTimeout(() => setPhase((p) => (p === 'arrive' ? 'ready' : p)), 2600)
+        eng.intro(() => setPhase((p) => (p === 'intro' ? 'arrive' : p))).then(() => {
+          window.setTimeout(() => setPhase((p) => (p === 'arrive' ? AFTER_INTRO : p)), 2600)
         })
       }
       YEARS.forEach((y) => loadYear(y).then((c) => setData((d) => ({ ...d, [y]: c }))))
@@ -126,15 +134,17 @@ export default function App() {
 
   const skip = useCallback(() => {
     engine.current?.skipIntro()
-    setPhase('ready')
+    setPhase(AFTER_INTRO)
   }, [])
 
   // ---------- year switching ----------
-  const switchYear = useCallback(async (y: Year) => {
+  const switchYear = useCallback(async (y: Year, slow = false) => {
     setYear(y)
+    // swap the imagery first so it loads while the buildings shrink
+    engine.current?.setImageryYear(y)
     const fc = await loadYear(y)
     setData((d) => ({ ...d, [y]: fc }))
-    await engine.current?.showYear(fc)
+    await engine.current?.showYear(fc, true, slow)
   }, [])
 
   useEffect(() => {
@@ -144,8 +154,9 @@ export default function App() {
     engine.current?.overview()
     const run = async () => {
       while (!stop && i < YEARS.length) {
-        await switchYear(YEARS[i])
-        await new Promise((r) => setTimeout(r, 1700))
+        await switchYear(YEARS[i], true)
+        // hold each year on screen before moving to the next one
+        await new Promise((r) => setTimeout(r, 3500))
         i++
       }
       if (!stop) setPlaying(false)
@@ -160,7 +171,11 @@ export default function App() {
     engine.current?.setBasemap(basemap)
     try { localStorage.setItem(BASEMAP_KEY, basemap) } catch { /* private mode: the choice just isn't remembered */ }
   }, [basemap])
-  useEffect(() => { if (phase === 'ready' || phase === 'arrive') engine.current?.setNight(night) }, [night, phase])
+  useEffect(() => { if (phase === 'ready' || phase === 'arrive' || phase === 'explore') engine.current?.setNight(night) }, [night, phase])
+  // buildings only respond to hover and click on the interactive map
+  useEffect(() => { eng?.setBuildingsInteractive(phase === 'ready') }, [eng, phase])
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
   useEffect(() => { engine.current?.select(sel?.feature.properties.id ?? null) }, [sel])
 
   // analysis overlays: off during the intro, the film and the before/after view
@@ -186,14 +201,18 @@ export default function App() {
       seen.add(key)
       const el = document.createElement('button')
       el.className = 'lbl'
+      // explore labels are look-only, so keep them out of the Tab order too
+      el.tabIndex = phase === 'ready' ? 0 : -1
       el.textContent = profileMap.get(key)?.name ?? key
-      el.onclick = (e) => { e.stopPropagation(); focusFeature(f) }
+      el.onclick = (e) => { e.stopPropagation(); if (phaseRef.current === 'ready') focusFeature(f) }
       markers.current.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -6] }).setLngLat(centroid(f.geometry)).addTo(eng.map))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, phase, profileMap])
 
-  const labelsOn = phase === 'ready' && !touring && !compare && closeZoom && !hidden.includes('faculty')
+  const labelsOn = phase === 'explore'
+    ? !farZoom && !hidden.includes('faculty')
+    : phase === 'ready' && !touring && !compare && closeZoom && !hidden.includes('faculty')
 
   // ---------- actions ----------
   const focusFeature = useCallback((f: CampusFeature, room?: string) => {
@@ -308,6 +327,7 @@ export default function App() {
   // keyboard
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (phaseRef.current !== 'ready') return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen((o) => !o) }
       if (e.key === '/' && !searchOpen && (e.target as HTMLElement).tagName !== 'INPUT') { e.preventDefault(); setSearchOpen(true) }
       if (e.key === 'Escape') { setSearchOpen(false); setSel(null); setTouring(false); setCompare(null); if (!engine.current?.isPicking) setDir(null); else engine.current.cancelPick() }
@@ -323,7 +343,7 @@ export default function App() {
   const hoverName = hover && (hover.f.properties.p ? profileMap.get(hover.f.properties.p as string)?.name : (hover.f.properties.n as string | undefined))
 
   return (
-    <div className="app">
+    <div className={`app ${phase === 'explore' ? 'explore' : ''}`}>
       <div className="stars" />
       <div className={`map-wrap ${labelsOn ? '' : 'lbls-off'}`}><div id="map" ref={mapEl} /></div>
       <div className="vignette" />
@@ -332,7 +352,7 @@ export default function App() {
       {phase === 'intro' && <Intro engine={eng} onSkip={skip} />}
       {phase === 'arrive' && <Arrival stats={stats} onSkip={skip} />}
 
-      <header className={`topbar chrome ${ready ? '' : 'hidden'}`}>
+      <header className={`topbar chrome ${ready || phase === 'explore' ? '' : 'hidden'}`}>
         <div className="brand glass">
           <img src="/logo.png" alt="" />
           <div>
@@ -341,12 +361,12 @@ export default function App() {
           </div>
         </div>
         <div className="spacer" />
-        <button className="search-btn glass" onClick={() => setSearchOpen(true)}>
+        <button className="search-btn glass" onClick={() => setSearchOpen(true)} inert={phase === 'explore'}>
           <Search size={18} />
           <span className="lbl-t">ابحث عن كلية، معمل، قاعة…</span>
           <span className="kbd">⌘K</span>
         </button>
-        <div className="tools glass">
+        <div className="tools glass" inert={phase === 'explore'}>
           <button className={`tool ${dir ? 'on' : ''}`} onClick={() => (dir ? setDir(null) : openDirections())} title="أقصر طريق بين نقطتين">
             <Navigation size={17} /><span className="lbl-t">اتجاهات</span>
           </button>
@@ -366,11 +386,17 @@ export default function App() {
             </svg>
             <span className="lbl-t">فيديو Revit</span>
           </a>
+          <a className="tool" href={KMZ_FOLDER} target="_blank" rel="noopener noreferrer" title="تحميل ملفات KMZ المصدرية (Google Drive)" aria-label="تحميل ملفات KMZ المصدرية">
+            <Download size={17} />
+          </a>
           <button className={`tool ${panel === 'stats' ? 'on' : ''}`} onClick={() => { setPanel((p) => (p === 'stats' ? null : 'stats')); setSel(null) }} title="الأرقام">
             <BarChart3 size={17} /><span className="lbl-t">الأرقام</span>
           </button>
           <button className={`tool ${panel === 'layers' ? 'on' : ''}`} onClick={() => setPanel((p) => (p === 'layers' ? null : 'layers'))} title="الطبقات">
             <Layers size={17} /><span className="lbl-t">الطبقات</span>
+          </button>
+          <button className={`tool ${panel === 'analysis' ? 'on' : ''}`} onClick={() => setPanel((p) => (p === 'analysis' ? null : 'analysis'))} title="التحليلات المكانية: NDVI و SAVI والحرارة والشبكات حسب السنة">
+            <ScanSearch size={17} /><span className="lbl-t">التحليلات</span>
           </button>
           <button className="tool" onClick={() => setNight((n) => !n)} title={night ? 'وضع النهار' : 'وضع الليل'}>
             {night ? <Sun size={17} /> : <Moon size={17} />}
@@ -379,8 +405,11 @@ export default function App() {
       </header>
 
       {ready && panel === 'layers' && current && (
-        <LayersPanel fc={current} hidden={hidden} setHidden={setHidden} onClose={() => setPanel(null)} basemap={basemap} setBasemap={setBasemap}
-          analysis={analysis} ana={ana} setAna={setAna} year={year} onYear={(y) => { setPlaying(false); switchYear(y) }} />
+        <LayersPanel fc={current} hidden={hidden} setHidden={setHidden} onClose={() => setPanel(null)} basemap={basemap} setBasemap={setBasemap} />
+      )}
+      {ready && panel === 'analysis' && analysis && (
+        <AnalysisPanel index={analysis} state={ana} setState={setAna} year={year} onClose={() => setPanel(null)}
+          onYear={(y) => { setPlaying(false); if (y !== year) switchYear(y) }} />
       )}
       {ready && panel === 'stats' && stats && !sel && <StatsPanel stats={stats} year={year} onClose={() => setPanel(null)} />}
 
@@ -429,14 +458,26 @@ export default function App() {
       <TimeMachine
         onCompare={enterCompare}
         className={`chrome ${ready && !compare ? '' : 'hidden'}`}
+        inert={!(ready && !compare)}
         year={year}
         stats={stats}
         playing={playing}
         onPlay={() => setPlaying((p) => !p)}
         onYear={(y) => { setPlaying(false); switchYear(y) }}
+        showImageryDate={basemap === 'sat' || basemap === 'hybrid'}
       />
 
-      {ready && <Hud engine={eng} />}
+      {(ready || phase === 'explore') && <Hud engine={eng} compact={phase === 'explore'} />}
+
+      <AnimatePresence>
+        {phase === 'explore' && (
+          <motion.button key="enter" className="enter-btn" onClick={() => setPhase('ready')}
+            exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.5 }}>
+            <Sparkles size={19} />
+            <span>الخريطة التفاعلية</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {phase === 'ready' && touring && filmCtx && <Film ctx={filmCtx} onEnd={endTour} />}
 
@@ -451,7 +492,7 @@ export default function App() {
         {phase === 'ready' && team && <Team onClose={() => setTeam(false)} />}
       </AnimatePresence>
 
-      {searchOpen && (
+      {phase === 'ready' && searchOpen && (
         <SearchPalette profiles={profiles} data={data} year={year} onPick={onSearch} onClose={() => setSearchOpen(false)} />
       )}
     </div>

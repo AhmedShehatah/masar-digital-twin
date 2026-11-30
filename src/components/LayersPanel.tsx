@@ -1,7 +1,5 @@
 import { X, Eye, EyeOff } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
-import { CAT_META, fmt, type AnalysisIndex, type AnalysisState, type Campus, type Cat, type Year } from '../data'
-import { AnalysisSection } from './AnalysisSection'
+import { CAT_META, fmt, type Campus, type Cat } from '../data'
 import { BASEMAPS, type BasemapId } from '../map/basemaps'
 
 const GROUPS: { key: 'build' | 'infra' | 'land'; title: string }[] = [
@@ -10,11 +8,9 @@ const GROUPS: { key: 'build' | 'infra' | 'land'; title: string }[] = [
   { key: 'land', title: 'الأرض والمساحات' },
 ]
 
-export function LayersPanel({ fc, hidden, setHidden, onClose, basemap, setBasemap, analysis, ana, setAna, year, onYear }: {
+export function LayersPanel({ fc, hidden, setHidden, onClose, basemap, setBasemap }: {
   fc: Campus; hidden: Cat[]; setHidden: (h: Cat[]) => void; onClose: () => void
   basemap: BasemapId; setBasemap: (b: BasemapId) => void
-  analysis: AnalysisIndex | null; ana: AnalysisState; setAna: Dispatch<SetStateAction<AnalysisState>>
-  year: Year; onYear: (y: Year) => void
 }) {
   const counts = new Map<Cat, number>()
   fc.features.forEach((f) => counts.set(f.properties.c, (counts.get(f.properties.c) ?? 0) + 1))
@@ -55,7 +51,6 @@ export function LayersPanel({ fc, hidden, setHidden, onClose, basemap, setBasema
           </div>
         )
       })}
-      {analysis && <AnalysisSection index={analysis} state={ana} setState={setAna} year={year} onYear={onYear} />}
     </aside>
   )
 }

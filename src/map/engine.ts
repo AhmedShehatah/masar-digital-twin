@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl'
 import { type Map as MLMap, type StyleSpecification, type ExpressionSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { CAMPUS_CENTER, CAT_META, type Campus, type CampusFeature, type Cat, type RasterFrame, type VectorLayer } from '../data'
+import { CAMPUS_CENTER, CAT_META, type Campus, type CampusFeature, type Cat, type RasterFrame, type VectorLayer, type Year } from '../data'
 import { AnalysisLayers } from './analysis'
 import { MODELLED, MODELLED_CATS } from './models'
 import type { Buildings3D } from './buildings3d'
@@ -196,6 +196,8 @@ export class CampusEngine {
   private orbitRaf = 0
   night = true
   basemap: BasemapId
+  /** which year's satellite imagery the base map shows */
+  private imageryYear: Year = 2026
 
   constructor(container: HTMLElement, private ev: EngineEvents, opts: { attribution?: boolean; basemap?: BasemapId } = {}) {
     this.basemap = opts.basemap ?? DEFAULT_BASEMAP
@@ -225,7 +227,7 @@ export class CampusEngine {
       if (this.isLoaded) return
       this.isLoaded = true
       if (this.pendingHidden) this.setHidden(this.pendingHidden)
-      applyBasemap(this.map, this.basemap)
+      applyBasemap(this.map, this.basemap, this.imageryYear)
       this.loadModels()
       this.readyWaiters.forEach((r) => r())
       this.readyWaiters = []
@@ -252,10 +254,25 @@ export class CampusEngine {
     })
   }
 
+  private _interactive = true
+  get buildingsInteractive() { return this._interactive }
+
+  /** turn building hover and click on or off; panning, zooming and rotating always work */
+  setBuildingsInteractive(on: boolean) {
+    if (on === this._interactive) return
+    this._interactive = on
+    if (on) return
+    if (this.hoverId && this.isLoaded) this.map.setFeatureState({ source: 'campus', id: this.hoverId }, { hover: false })
+    this.hoverId = null
+    this.map.getCanvas().style.cursor = ''
+    this.ev.onHover(null, 0, 0)
+  }
+
   private bind() {
     const m = this.map
     const layers = ['model-hit']
     m.on('mousemove', (e) => {
+      if (!this._interactive) return
       const f = m.queryRenderedFeatures(e.point, { layers })[0] as unknown as CampusFeature | undefined
       const id = (f?.properties?.id as string) || null
       if (id !== this.hoverId) {
@@ -274,6 +291,7 @@ export class CampusEngine {
         r([e.lngLat.lng, e.lngLat.lat])
         return
       }
+      if (!this._interactive) return
       const f = m.queryRenderedFeatures(e.point, { layers })[0] as unknown as CampusFeature | undefined
       this.ev.onSelect(f ? ({ type: 'Feature', geometry: f.geometry, properties: f.properties } as CampusFeature) : null)
     })
@@ -325,17 +343,26 @@ export class CampusEngine {
     this.models = models
   }
 
-  async showYear(fc: Campus, animate = true) {
+  /** show the satellite imagery of year `y` under the campus */
+  setImageryYear(y: Year) {
+    if (y === this.imageryYear) return
+    this.imageryYear = y
+    if (this.isLoaded) applyBasemap(this.map, this.basemap, y)
+  }
+
+  /** `slow` stretches the shrink/grow for the 2006 → 2026 playback */
+  async showYear(fc: Campus, animate = true, slow = false) {
     if (!animate) {
       this.setData(fc)
       this.map.setGlobalStateProperty('grow', 1)
       this.map.setGlobalStateProperty('lights', 1)
       return
     }
-    await Promise.all([this.tween('grow', 0, 380, easeOut), this.tween('lights', 0, 300, easeOut)])
+    const f = slow ? 2.2 : 1
+    await Promise.all([this.tween('grow', 0, 380 * f, easeOut), this.tween('lights', 0, 300 * f, easeOut)])
     this.setData(fc)
     this.restoreSelection()
-    await Promise.all([this.tween('grow', 1, 1300, easeInOut), this.tween('lights', 1, 1700, easeInOut)])
+    await Promise.all([this.tween('grow', 1, 1300 * f, easeInOut), this.tween('lights', 1, 1700 * f, easeInOut)])
   }
 
   setHidden(hidden: Cat[]) {
@@ -347,7 +374,7 @@ export class CampusEngine {
   /** switch the base map under the campus (satellite, streets, topo, …) */
   setBasemap(id: BasemapId) {
     this.basemap = id
-    if (this.isLoaded) applyBasemap(this.map, id)
+    if (this.isLoaded) applyBasemap(this.map, id, this.imageryYear)
   }
 
   setNight(night: boolean) {
@@ -376,12 +403,16 @@ export class CampusEngine {
     if (this.selId) this.map.setFeatureState({ source: 'campus', id: this.selId }, { sel: true })
   }
 
+  /** set by skipIntro so a running intro stops instead of flying on and calling onArrive */
+  private introAborted = false
+
   /** the opening shot: globe spin, then a long dive onto the campus */
   async intro(onArrive: () => void) {
     const m = this.map
     await new Promise<void>((res) => {
       const t0 = performance.now()
       const spin = (t: number) => {
+        if (this.introAborted) return res()
         const k = (t - t0) / INTRO_MS.spin
         m.jumpTo({ center: [28 + k * 4, 24 + k * 1.2] })
         if (k < 1) requestAnimationFrame(spin)
@@ -389,6 +420,7 @@ export class CampusEngine {
       }
       requestAnimationFrame(spin)
     })
+    if (this.introAborted) return
     await new Promise<void>((res) => {
       m.flyTo({
         center: CAMPUS_CENTER, zoom: 16.15, pitch: 62, bearing: -32,
@@ -397,12 +429,14 @@ export class CampusEngine {
       })
       m.once('moveend', () => res())
     })
+    if (this.introAborted) return
     onArrive()
     await this.tween('grow', 1, INTRO_MS.grow, easeInOut)
     await this.tween('lights', 1, INTRO_MS.lights, easeInOut)
   }
 
   skipIntro() {
+    this.introAborted = true
     this.map.stop()
     this.map.jumpTo({ center: CAMPUS_CENTER, zoom: 16.15, pitch: 62, bearing: -32 })
     this.map.setGlobalStateProperty('grow', 1)

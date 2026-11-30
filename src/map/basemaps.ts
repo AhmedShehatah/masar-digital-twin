@@ -1,17 +1,42 @@
-import type { Map as MLMap, LayerSpecification, SourceSpecification } from 'maplibre-gl'
+import type { Map as MLMap, LayerSpecification, RasterTileSource, SourceSpecification } from 'maplibre-gl'
+import type { Year } from '../data'
 
 /** raster tone for one light mode */
 interface Tone { max: number; sat: number; con: number }
 
 interface Tiles {
-  tiles: string[]
-  maxzoom: number
+  tiles?: string[]
+  maxzoom?: number
+  /** a single georeferenced picture instead of tiles */
+  image?: { url: string; coordinates: [[number, number], [number, number], [number, number], [number, number]] }
   attribution: string
   night: Tone
   day: Tone
 }
 
 const esri = (path: string) => [`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`]
+
+const wayback = (release: number) => [`https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/${release}/{z}/{y}/{x}`]
+
+/**
+ * Satellite imagery as it looked in each year, from Esri World Imagery Wayback
+ * (the archive of past World Imagery releases). Each year uses the release whose
+ * campus capture is closest to it. 2026 uses the live imagery.
+ *
+ * Esri has nothing older than February 2010 here, so 2006 draws its own image
+ * (`sat2006`, built by scripts/build_imagery_2006.py from ASTER and Landsat 5
+ * scenes of late 2006) over the 2010 tiles, which only show beyond its edges.
+ */
+export const SAT_BY_YEAR: Record<Year, { release: number | null; captured: [year: number, month: number] }> = {
+  2006: { release: 10, captured: [2006, 12] },
+  2011: { release: 1052, captured: [2010, 3] },
+  2016: { release: 10768, captured: [2016, 9] },
+  2021: { release: 13851, captured: [2020, 8] },
+  2026: { release: null, captured: [2025, 1] },
+}
+
+const SAT_NIGHT: Tone = { max: 0.42, sat: -0.55, con: 0.12 }
+const SAT_DAY: Tone = { max: 1, sat: 0.05, con: 0.05 }
 
 const OSM = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 /** light cartographic maps are dimmed at night so the campus glow still reads */
@@ -26,7 +51,20 @@ const TILES = {
   sat: {
     tiles: esri('World_Imagery'), maxzoom: 18,
     attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
-    night: { max: 0.42, sat: -0.55, con: 0.12 }, day: { max: 1, sat: 0.05, con: 0.05 },
+    night: SAT_NIGHT, day: SAT_DAY,
+  },
+  // past imagery for the selected year; stands in for `sat` before 2026.
+  // Wayback has no z18 tiles here for the old captures, so they are overscaled past z17
+  satPast: {
+    tiles: wayback(SAT_BY_YEAR[2006].release!), maxzoom: 17,
+    attribution: 'Imagery © Esri World Imagery Wayback, Maxar',
+    night: SAT_NIGHT, day: SAT_DAY,
+  },
+  // real 2006 imagery (15 m), drawn over satPast in 2006. Bounds match scripts/build_imagery_2006.py
+  sat2006: {
+    image: { url: '/data/imagery/sat-2006.jpg', coordinates: [[31.60, 26.53], [31.74, 26.53], [31.74, 26.39], [31.60, 26.39]] },
+    attribution: 'Imagery 2006: NASA/METI ASTER, USGS Landsat 5',
+    night: SAT_NIGHT, day: SAT_DAY,
   },
   streets: { tiles: esri('World_Street_Map'), maxzoom: 19, attribution: 'Tiles © Esri', night: DIM, day: PLAIN },
   topo: { tiles: esri('World_Topo_Map'), maxzoom: 19, attribution: 'Tiles © Esri', night: DIM, day: PLAIN },
@@ -66,13 +104,19 @@ export const isBasemap = (v: unknown): v is BasemapId => BASEMAPS.some((b) => b.
 
 const layerId = (k: TileKey) => `base-${k}`
 
-const shown = (id: BasemapId) => BASEMAPS.find((b) => b.id === id)!.layers as readonly TileKey[]
+/** the tile layers that make up `id`, with the live satellite swapped for the past one before 2026 */
+const shown = (id: BasemapId, year: Year = 2026): readonly TileKey[] => {
+  const layers = BASEMAPS.find((b) => b.id === id)!.layers as readonly TileKey[]
+  if (SAT_BY_YEAR[year].release === null) return layers
+  return layers.flatMap((k): TileKey[] => (k !== 'sat' ? [k] : year === 2006 ? ['satPast', 'sat2006'] : ['satPast']))
+}
 
 const tonePaint = (t: Tone) => ({ 'raster-brightness-max': t.max, 'raster-saturation': t.sat, 'raster-contrast': t.con })
 
 export function basemapSources(): Record<string, SourceSpecification> {
   return Object.fromEntries(TILE_KEYS.map((k) => {
     const t: Tiles = TILES[k]
+    if (t.image) return [layerId(k), { type: 'image', url: t.image.url, coordinates: t.image.coordinates }]
     return [layerId(k), { type: 'raster', tiles: t.tiles, tileSize: 256, maxzoom: t.maxzoom, attribution: t.attribution }]
   }))
 }
@@ -92,8 +136,10 @@ export function basemapLayers(initial: BasemapId, night: boolean): LayerSpecific
 }
 
 /** show only the tile layers that make up `id` (hidden layers fetch no tiles) */
-export function applyBasemap(m: MLMap, id: BasemapId) {
-  const on = shown(id)
+export function applyBasemap(m: MLMap, id: BasemapId, year: Year = 2026) {
+  const release = SAT_BY_YEAR[year].release
+  if (release !== null) (m.getSource(layerId('satPast')) as RasterTileSource).setTiles(wayback(release))
+  const on = shown(id, year)
   for (const k of TILE_KEYS) m.setLayoutProperty(layerId(k), 'visibility', on.includes(k) ? 'visible' : 'none')
 }
 
