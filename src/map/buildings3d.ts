@@ -15,6 +15,12 @@ const GENERIC = ['faculty', 'admin', 'housing', 'service', 'cafe', 'kiosk', 'car
  * Scene units are metres: x east, y north, z up, around an anchor at the footprint.
  */
 
+/** unit vector towards the sun: from the south-west, 40° up */
+const SUN_DIR = (() => {
+  const az = (215 * Math.PI) / 180, el = (40 * Math.PI) / 180
+  return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.cos(az) * Math.cos(el), Math.sin(el))
+})()
+
 const BAYS = 8 // bays per texture tile, so lit windows and AC units don't repeat every bay
 
 // ---------- painted facade textures ----------
@@ -268,9 +274,7 @@ export class Buildings3D {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ground)
     this.ground.position.z = 0.05
     this.ground.receiveShadow = true
-    // sun from the south-west, 40° up
-    const az = (215 * Math.PI) / 180, el = (40 * Math.PI) / 180
-    this.sun.position.set(Math.sin(az) * Math.cos(el) * 600, Math.cos(az) * Math.cos(el) * 600, Math.sin(el) * 600)
+    this.sun.position.copy(SUN_DIR).multiplyScalar(600)
     this.sun.shadow.mapSize.set(4096, 4096)
     this.sun.shadow.bias = -0.0004
     this.sun.shadow.normalBias = 0.5
@@ -361,9 +365,10 @@ export class Buildings3D {
     const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3())
     this.ground.scale.set(size.x + 240, size.y + 240, 1)
     this.ground.position.set(mid.x, mid.y, 0.05)
-    const dir = this.sun.position.clone().normalize()
+    // from the fixed direction, not the current position: that already holds the last fit's offset,
+    // and reusing it lowered and turned the sun on every year switch until shadows ran for kilometres
     this.sun.target.position.set(mid.x, mid.y, 0)
-    this.sun.position.copy(dir.multiplyScalar(600).add(new THREE.Vector3(mid.x, mid.y, 0)))
+    this.sun.position.copy(SUN_DIR).multiplyScalar(600).add(this.sun.target.position)
     const r = Math.hypot(size.x, size.y) / 2 + 70
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera
     Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 1400 })
@@ -434,6 +439,11 @@ export class Buildings3D {
     this.camera.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]).multiply(this.matrix)
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
     r.resetState()
+    // three draws on MapLibre's canvas but was never sized, so it assumes 1024×768. After every shadow-map
+    // pass it restores that viewport, which drew the buildings shifted on each frame the shadows were redrawn
+    // (the whole grow animation after a year switch). Keep its viewport on the real drawing buffer.
+    const gl = r.getContext()
+    r.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
     r.render(this.scene, this.camera)
   }
 }
