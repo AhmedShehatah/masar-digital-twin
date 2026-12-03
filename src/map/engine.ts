@@ -272,7 +272,8 @@ export class CampusEngine {
     const m = this.map
     const layers = ['model-hit']
     m.on('mousemove', (e) => {
-      if (!this._interactive) return
+      // the style may still be loading (e.g. moving the mouse over a fresh /today page)
+      if (!this._interactive || !m.getLayer('model-hit')) return
       const f = m.queryRenderedFeatures(e.point, { layers })[0] as unknown as CampusFeature | undefined
       const id = (f?.properties?.id as string) || null
       if (id !== this.hoverId) {
@@ -291,7 +292,7 @@ export class CampusEngine {
         r([e.lngLat.lng, e.lngLat.lat])
         return
       }
-      if (!this._interactive) return
+      if (!this._interactive || !m.getLayer('model-hit')) return
       const f = m.queryRenderedFeatures(e.point, { layers })[0] as unknown as CampusFeature | undefined
       this.ev.onSelect(f ? ({ type: 'Feature', geometry: f.geometry, properties: f.properties } as CampusFeature) : null)
     })

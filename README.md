@@ -4,7 +4,7 @@ A 3D digital twin of the New Sohag University campus (Al-Kawamel), built from th
 
 **What it does**
 - Cinematic opening: the globe spins, then the camera dives onto the campus and the buildings rise as 1,165 lights switch on.
-- Explore first: after the intro every visit opens on a calm 2026 map with building names only; the gold "الخريطة التفاعلية" button opens the full interactive map. `?skip`, `?gallery` and `?team` go straight in.
+- Today view at `/today`: a calm 2026 map with building names only, a link you can copy and share. The gold "الخريطة التفاعلية" pill beside the logo opens it, and on /today the same spot invites visitors into the full app with "افتح التطبيق الكامل" and a line naming what it holds, since /today may be the first page they see. The site itself opens on the full interactive map after the intro.
 - 3D satellite map with every building raised to its real height, glowing roads and a night lighting layer.
 - Time machine: switch between 2006, 2011, 2016, 2021 and 2026, or press ▶ to watch the campus grow. The satellite base map changes with the year, using past imagery from Esri World Imagery Wayback (`SAT_BY_YEAR` in `src/map/basemaps.ts`). Esri has nothing older than February 2010 here, so 2006 uses its own image built from ASTER and Landsat 5 scenes of late 2006 (15 m, `scripts/build_imagery_2006.py`). The time bar shows the date each image was captured.
 - Before/after slider ("قارن"): two years side by side with a draggable divider. Both sides move together in 3D, and a bar shows what changed (light poles, km of roads, built area).

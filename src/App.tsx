@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import * as maplibregl from 'maplibre-gl'
-import { AnimatePresence, motion } from 'motion/react'
-import { Search, Layers, BarChart3, Moon, Sun, Clapperboard, Navigation, Images, Users, Sparkles, Download, ScanSearch } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
+import { Search, Layers, BarChart3, Moon, Sun, Clapperboard, Navigation, Images, Users, Sparkles, Download, ScanSearch, ArrowLeft } from 'lucide-react'
 import { CampusEngine } from './map/engine'
 import { DEFAULT_BASEMAP, isBasemap, type BasemapId } from './map/basemaps'
 import {
@@ -24,12 +24,12 @@ import { Gallery } from './components/Gallery'
 import { Team } from './components/Team'
 import type { Intent, RouteTarget } from './voice/intents'
 
-/** explore: the calm look-only 2026 map every visit opens on; ready: the full interactive map */
+/** explore: the calm look-only 2026 map at /today; ready: the full interactive map */
 type Phase = 'loading' | 'intro' | 'arrive' | 'explore' | 'ready'
 
-/** links that open a specific view go straight to the interactive map */
-const BYPASS_EXPLORE = ['skip', 'gallery', 'team'].some((k) => new URLSearchParams(location.search).has(k))
-const AFTER_INTRO: Phase = BYPASS_EXPLORE ? 'ready' : 'explore'
+/** /today is a shareable link to the calm 2026 map; every other path opens the full interactive map */
+const TODAY_PATH = '/today'
+const isTodayPath = () => location.pathname.replace(/\/+$/, '') === TODAY_PATH
 
 /** the campus animation made in Revit, hosted on YouTube */
 const REVIT_VIDEO = 'https://youtu.be/rz2ZdWoGuWQ'
@@ -111,18 +111,18 @@ export default function App() {
     engine.current = eng
     setEng(eng)
     let cancelled = false
-    const skipIntro = new URLSearchParams(location.search).has('skip')
+    const skipIntro = new URLSearchParams(location.search).has('skip') || isTodayPath()
     Promise.all([eng.ready().then(() => eng.tilesReady()), loadYear(2026), loadProfiles(), loadStats()]).then(([, fc, pr, st]) => {
       if (cancelled) return
       setProfiles(pr); setStats(st)
       setData((d) => ({ ...d, 2026: fc }))
       eng.setData(fc)
       if (skipIntro) {
-        eng.skipIntro(); eng.setNight(false); setPhase('ready')
+        eng.skipIntro(); eng.setNight(false); setPhase(isTodayPath() ? 'explore' : 'ready')
       } else {
         setPhase('intro')
         eng.intro(() => setPhase((p) => (p === 'intro' ? 'arrive' : p))).then(() => {
-          window.setTimeout(() => setPhase((p) => (p === 'arrive' ? AFTER_INTRO : p)), 2600)
+          window.setTimeout(() => setPhase((p) => (p === 'arrive' ? 'ready' : p)), 2600)
         })
       }
       YEARS.forEach((y) => loadYear(y).then((c) => setData((d) => ({ ...d, [y]: c }))))
@@ -134,7 +134,7 @@ export default function App() {
 
   const skip = useCallback(() => {
     engine.current?.skipIntro()
-    setPhase(AFTER_INTRO)
+    setPhase('ready')
   }, [])
 
   // ---------- year switching ----------
@@ -290,6 +290,43 @@ export default function App() {
     setGallery(true)
   }, [])
 
+  // ---------- /today: the calm 2026 map, switched in place so the address can be copied ----------
+  const showToday = useCallback(() => {
+    setSel(null); setPanel(null); setPlaying(false); setSearchOpen(false); setTouring(false)
+    setCompare(null); setGallery(false); setTeam(false); setHover(null); setNight(false)
+    if (engine.current?.isPicking) engine.current.cancelPick()
+    setDir(null)
+    if (yearRefC.current !== 2026) switchYear(2026)
+    setPhase('explore')
+  }, [switchYear])
+
+  const openToday = useCallback((e: MouseEvent) => {
+    // let ctrl/cmd/middle click open the link in a new tab as usual
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    history.pushState(null, '', TODAY_PATH)
+    showToday()
+  }, [showToday])
+
+  const leaveToday = useCallback((e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    history.pushState(null, '', '/')
+    setPhase('ready')
+  }, [])
+
+  // browser back and forward move between the two views without reloading
+  useEffect(() => {
+    const h = () => {
+      const p = phaseRef.current
+      if (p !== 'explore' && p !== 'ready') return
+      if (isTodayPath()) showToday()
+      else setPhase('ready')
+    }
+    addEventListener('popstate', h)
+    return () => removeEventListener('popstate', h)
+  }, [showToday])
+
   const openTeam = useCallback(() => {
     setSel(null); setPanel(null); setPlaying(false); setSearchOpen(false); setTouring(false)
     setTeam(true)
@@ -353,13 +390,30 @@ export default function App() {
       {phase === 'arrive' && <Arrival stats={stats} onSkip={skip} />}
 
       <header className={`topbar chrome ${ready || phase === 'explore' ? '' : 'hidden'}`}>
-        <div className="brand glass">
+        {/* on /today the brand leads back to the full map */}
+        <a className="brand glass" href="/" onClick={leaveToday} title={phase === 'explore' ? 'الرجوع إلى الخريطة الكاملة' : undefined}
+          tabIndex={phase === 'explore' ? 0 : -1}>
           <img src="/logo.png" alt="" />
           <div>
             <div className="t1">MASAR</div>
             <div className="t2">التوأم الرقمي لجامعة سوهاج الجديدة</div>
           </div>
-        </div>
+        </a>
+        {/* its own pill, apart from the tools: opens /today, and on /today leads back to the main app */}
+        {phase === 'explore' ? (
+          // /today may be the first page a visitor sees, so say what the full app holds rather than "back"
+          <a key="full" className="map-switch full" href="/" onClick={leaveToday} title="افتح التطبيق الكامل لمسار">
+            <span className="ms-txt">
+              <span className="ms-t">افتح التطبيق الكامل</span>
+              <span className="ms-s">بحث، اتجاهات، آلة الزمن، معرض وتحليلات</span>
+            </span>
+            <ArrowLeft size={18} />
+          </a>
+        ) : (
+          <a key="today" className="map-switch" href={TODAY_PATH} onClick={openToday} title="الخريطة التفاعلية: خريطة 2026 الهادئة على رابط خاص يمكن نسخه">
+            <Sparkles size={18} /><span className="lbl-t">الخريطة التفاعلية</span>
+          </a>
+        )}
         <div className="spacer" />
         <button className="search-btn glass" onClick={() => setSearchOpen(true)} inert={phase === 'explore'}>
           <Search size={18} />
@@ -468,16 +522,6 @@ export default function App() {
       />
 
       {(ready || phase === 'explore') && <Hud engine={eng} compact={phase === 'explore'} />}
-
-      <AnimatePresence>
-        {phase === 'explore' && (
-          <motion.button key="enter" className="enter-btn" onClick={() => setPhase('ready')}
-            exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.5 }}>
-            <Sparkles size={19} />
-            <span>الخريطة التفاعلية</span>
-          </motion.button>
-        )}
-      </AnimatePresence>
 
       {phase === 'ready' && touring && filmCtx && <Film ctx={filmCtx} onEnd={endTour} />}
 
