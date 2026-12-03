@@ -96,7 +96,8 @@ export const SEASON_LABEL: Record<Season, string> = { winter: 'شتاء', spring
 export interface Legend { ramp?: string[]; lo?: string; hi?: string; classes?: [color: string, label: string][] }
 export type Corners = [[number, number], [number, number], [number, number], [number, number]]
 export interface RasterFrame { year?: number; season?: Season; url: string; coords: Corners }
-export interface RasterLayer { id: string; label: string; sub: string; byYear: boolean; seasons?: Season[]; legend: Legend; frames: RasterFrame[] }
+/** `wide`: covers the whole governorate, so the map pulls back to it when it is switched on */
+export interface RasterLayer { id: string; label: string; sub: string; byYear: boolean; wide?: boolean; seasons?: Season[]; legend: Legend; frames: RasterFrame[] }
 export interface VectorLayer { id: string; label: string; sub: string; legend: Legend; url: string; bounds: [[number, number], [number, number]] }
 export interface AnalysisIndex { rasters: RasterLayer[]; vectors: VectorLayer[] }
 export interface AnalysisState { raster: string | null; season: Season; opacity: number; vectors: string[] }

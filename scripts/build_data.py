@@ -93,8 +93,8 @@ def categorize(name, folder, gtype, area):
 # drawing labels corrected from the official unit list (applied to the label only,
 # after the category and height have been worked out from the original name)
 RENAME = {
-    "fon7": "مبنى الإدارة المركزية (FON 7)",
-    "fon4": "مبنى التربية الرياضية (FON 3)",
+    "fon7": "مبنى الإدارة المركزية",
+    "fon4": "مبنى التربية الرياضية",
     "سكنطلاب": "سكن اعضاء هيئة التدريس",
 }
 

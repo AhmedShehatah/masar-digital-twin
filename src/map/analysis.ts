@@ -1,3 +1,4 @@
+import { Marker } from 'maplibre-gl'
 import type {
   Map as MLMap, ImageSource, LayerSpecification, ExpressionSpecification,
   FillLayerSpecification, LineLayerSpecification, CircleLayerSpecification,
@@ -71,8 +72,17 @@ const SPECS: Record<string, Spec[]> = {
         paint: { 'line-color': '#bff2ff', 'line-width': z(1.6, 4.5) },
       },
     },
-    dot('inc', 'incident', '#f472b6', [3, 7]),
     dot('fac', 'facility', '#ffd27a', [3, 7]),
+    {
+      below: false,
+      layer: {
+        id: 'inc', type: 'circle', filter: kind('incident'),
+        paint: {
+          'circle-color': ['match', ['get', 't'], 'gate', '#f472b6', 'mosque', '#4ade80', 'cafe', '#fb923c', '#ffffff'],
+          'circle-radius': z(3.5, 8), 'circle-stroke-color': '#05080f', 'circle-stroke-width': 1.5,
+        },
+      },
+    },
   ],
   odmatrix: [
     {
@@ -92,7 +102,7 @@ const SPECS: Record<string, Spec[]> = {
       },
     },
     dot('origin', 'origin', '#ffd27a', [2.5, 6]),
-    dot('dest', 'dest', '#a78bfa', [4, 10], '#ede9fe'),
+    dot('dest', 'dest', '#22d3ee', [4, 10], '#ecfeff'),
   ],
   tour: [
     {
@@ -146,6 +156,26 @@ const SPECS: Record<string, Spec[]> = {
     },
     dot('hazard', 'hazard', '#ef4444', [3, 7], '#fee2e2'),
   ],
+  contour: [
+    {
+      below: false,
+      layer: {
+        id: 'line', type: 'line', filter: kind('contour'),
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['interpolate', ['linear'], ['get', 'e'],
+            110, '#22d3ee', 220, '#60a5fa', 330, '#a78bfa', 440, '#e879f9', 550, '#fb7185', 660, '#ef4444'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.1, 13, 2.2],
+          'line-opacity': 0.9,
+        },
+      },
+    },
+  ],
+}
+
+/** per analysis: point kinds whose names are written on the map, with the colour of each type `t` */
+const LABELS: Record<string, { kind: string; colors: Record<string, string> }> = {
+  closest: { kind: 'incident', colors: { gate: '#f472b6', mosque: '#4ade80', cafe: '#fb923c' } },
 }
 
 /** two image sources that cross-fade, so a year or season change dissolves instead of popping */
@@ -153,8 +183,31 @@ export class AnalysisLayers {
   private front: 'a' | 'b' = 'a'
   private shown = ''
   private token = 0
+  private labels = new Map<string, Marker[]>()
+  private wanted = new Set<string>()
 
   constructor(private map: MLMap) {}
+
+  /** name tags for an analysis' points, built once from its GeoJSON and then shown or hidden */
+  private async showLabels(v: VectorLayer, on: boolean) {
+    const cfg = LABELS[v.id]
+    if (!cfg) return
+    if (!this.labels.has(v.id)) {
+      if (!on) return
+      this.labels.set(v.id, [])
+      const fc = await fetch(v.url).then((r) => r.json()) as GeoJSON.FeatureCollection<GeoJSON.Point>
+      const ms = fc.features.filter((f) => f.properties?.k === cfg.kind).map((f) => {
+        const el = document.createElement('div')
+        el.className = 'ana-lbl'
+        el.textContent = f.properties!.n
+        el.style.setProperty('--c', cfg.colors[f.properties!.t] ?? '#fff')
+        return new Marker({ element: el, anchor: 'bottom', offset: [0, -8] }).setLngLat(f.geometry.coordinates as [number, number])
+      })
+      this.labels.set(v.id, ms)
+      on = this.wanted.has(v.id)
+    }
+    for (const m of this.labels.get(v.id)!) on ? m.addTo(this.map) : m.remove()
+  }
 
   async setRaster(frame: RasterFrame | null, opacity: number) {
     const m = this.map
@@ -197,6 +250,10 @@ export class AnalysisLayers {
     const added: VectorLayer[] = []
     for (const v of all) {
       const want = on.includes(v.id)
+      if (want !== this.wanted.has(v.id)) {
+        want ? this.wanted.add(v.id) : this.wanted.delete(v.id)
+        void this.showLabels(v, want)
+      }
       const src = `ana-${v.id}`
       const specs = SPECS[v.id] ?? []
       if (want && !m.getSource(src)) m.addSource(src, { type: 'geojson', data: v.url })

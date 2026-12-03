@@ -184,6 +184,14 @@ export default function App() {
     const l = anaLive ? analysis?.rasters.find((r) => r.id === ana.raster) : undefined
     engine.current?.setRaster(l ? rasterFrame(l, year, ana.season) ?? null : null, ana.opacity)
   }, [analysis, ana.raster, ana.season, ana.opacity, year, anaLive])
+  // a governorate-wide raster (aspect) is only readable from far out, so switching it on pulls back to it
+  useEffect(() => {
+    const l = anaLive ? analysis?.rasters.find((r) => r.id === ana.raster) : undefined
+    if (!l?.wide) return
+    const [[w, n], , [e, s]] = l.frames[0].coords
+    engine.current?.frame([[w, s], [e, n]])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis, ana.raster, anaLive])
   useEffect(() => {
     if (analysis) engine.current?.setVectors(analysis.vectors, anaLive ? ana.vectors : [])
   }, [analysis, ana.vectors, anaLive])

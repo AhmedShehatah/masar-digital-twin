@@ -13,6 +13,8 @@ Run:  .venv/bin/python scripts/build_analysis.py   (also part of `npm run data`)
 import json, re, shutil, sys, zipfile
 from pathlib import Path
 
+from shapely.geometry import mapping, shape
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_data import load_kmz, rnd  # noqa: E402
 
@@ -50,11 +52,17 @@ RASTERS = [
      "files": {2016: "التصنيف/2016/2016_LayerToKML.kmz", 2021: "التصنيف/2021/2021_LayerToKML.kmz",
                2026: "التصنيف/2026/تصنيف الغطاء الأر_LayerToKML.kmz"}},
     {"id": "dem", "label": "نموذج الارتفاع", "sub": "DEM", "byYear": False,
-     "legend": {"ramp": ["#f1e7c6", "#c9b48a", "#8c6d45"]},
+     "legend": {"ramp": ["#f1e7c6", "#c9b48a", "#8c6d45"], "lo": "51", "hi": "701"},
      "files": {0: "تحليل الطبوغرافي/منطقه الحرم الجامعه dem.kmz"}},
     {"id": "slope", "label": "الانحدار", "sub": "Slope", "byYear": False,
-     "legend": {"ramp": ["#1e6b1a", "#4da32a", "#b6dc3c"]},
+     "legend": {"ramp": ["#1e6b1a", "#4da32a", "#b6dc3c"], "lo": "شديد", "hi": "خفيف"},
      "files": {0: "تحليل الطبوغرافي/slop (2).kmz"}},
+    # the campus-scale aspect export (منطقه الدراسه aspect.kmz) has no image in it, so this is the governorate one
+    {"id": "aspect", "label": "اتجاه الانحدار", "sub": "Aspect · محافظة سوهاج", "byYear": False, "wide": True,
+     "legend": {"classes": [["#bdbebe", "مستوٍ"], ["#ff2b18", "شمال"], ["#fab721", "شمال شرق"], ["#f2fe2a", "شرق"],
+                            ["#00fc22", "جنوب شرق"], ["#08fcfd", "جنوب"], ["#33b3fd", "جنوب غرب"],
+                            ["#5813fc", "غرب"], ["#ff27fc", "شمال غرب"]]},
+     "files": {0: "تحليل الطبوغرافي/aspect.kmz"}},
 ]
 
 NAMES = {"Sohag University": "جامعة سوهاج", "covered areana": "الصالة المغطاة",
@@ -104,10 +112,21 @@ def build_rasters():
     return out
 
 
-def feats(rel, kind, keep):
-    """features of one KMZ tagged with kind `k`; `keep` maps output prop -> (attr, cast)"""
+# the closest-facility start points carry ArcGIS placeholder names; each sits on (or by) one of the
+# campus gates, mosques or cafeterias in the 2026 layer, which gives it its service name
+SERVICES = {"1": ("gate", "البوابة 1"), "2": ("gate", "البوابة 2"), "3": ("gate", "البوابة 3"),
+            "4": ("gate", "البوابة 4"), "5": ("gate", "البوابة 5"),
+            "Location 1": ("mosque", "مسجد"), "Location 2": ("mosque", "مسجد"),
+            "Location 3": ("cafe", "كافتيريا"), "Location 4": ("cafe", "كافتيريا"), "Location 5": ("cafe", "كافتيريا"),
+            "Location 6": ("cafe", "كافتيريا"), "Location 7": ("cafe", "كافتيريا")}
+
+
+def feats(rel, kind, keep, folder=None, tol=0.0):
+    """features of one KMZ tagged with kind `k`; `keep` maps output prop -> (attr, cast).
+    `folder` keeps only features whose KML folder ends with it; `tol` simplifies lines (degrees)."""
     out = []
     for f in load_kmz(SRC / rel):
+        if folder and not f["properties"].get("folder", "").endswith(folder): continue
         p = {"k": kind}
         for key, (attr, cast) in keep.items():
             v = f["properties"].get(attr)
@@ -115,7 +134,10 @@ def feats(rel, kind, keep):
             try: p[key] = cast(v)
             except ValueError: pass
         if "n" in p: p["n"] = NAMES.get(p["n"], p["n"])
-        out.append({"type": "Feature", "properties": p, "geometry": rnd(f["geometry"])})
+        if kind == "incident": p["t"], p["n"] = SERVICES[p["n"]]
+        g = f["geometry"]
+        if tol: g = mapping(shape(g).simplify(tol, preserve_topology=False))
+        out.append({"type": "Feature", "properties": p, "geometry": rnd(g)})
     return out
 
 
@@ -135,13 +157,14 @@ VECTORS = [
      "legend": {"classes": [["#ffd27a", "حتى 10 م"], ["#f59e0b", "10 – 100 م"], ["#b45309", "100 – 350 م"]]},
      "parts": [(f"{NET}/service area/خدمه 2.kmz", "area", {"to": ("attr_ToBreak", float)}),
                (f"{NET}/service area/خدمه1.kmz", "facility", {"n": ("attr_Name", str)})]},
-    {"id": "closest", "label": "أقرب منشأة", "sub": "أقصر مسار من كل نقطة إلى أقرب 5 منشآت",
-     "legend": {"classes": [["#7fe3ff", "الأقرب"], ["#3b82f6", "البدائل"], ["#ffd27a", "منشأة"], ["#f472b6", "نقطة انطلاق"]]},
+    {"id": "closest", "label": "أقرب منشأة", "sub": "أقصر مسار من كل خدمة (بوابات · مساجد · كافتيريات) إلى أقرب 5 منشآت",
+     "legend": {"classes": [["#7fe3ff", "الأقرب"], ["#3b82f6", "البدائل"], ["#ffd27a", "منشأة"],
+                            ["#f472b6", "بوابات"], ["#4ade80", "مساجد"], ["#fb923c", "كافتيريات"]]},
      "parts": [(f"{NET}/closet fasility/بوابه3.kmz", "route", {"rank": ("attr_FacilityRank", int), "m": ("attr_Total_Length", float)}),
                (f"{NET}/closet fasility/بوابه1.kmz", "facility", {"n": ("attr_Name", str)}),
                (f"{NET}/closet fasility/بوابه2.kmz", "incident", {"n": ("attr_Name", str)})]},
     {"id": "odmatrix", "label": "مصفوفة التكلفة", "sub": "المسافة من كل مبنى إلى أقرب جراجين",
-     "legend": {"classes": [["#c4b5fd", "الجراج الأقرب"], ["#7c3aed", "الجراج الثاني"], ["#ffd27a", "مبنى"], ["#a78bfa", "جراج"]]},
+     "legend": {"classes": [["#c4b5fd", "الجراج الأقرب"], ["#7c3aed", "الجراج الثاني"], ["#ffd27a", "مبنى"], ["#22d3ee", "جراج"]]},
      "parts": [(f"{NET}/COST MATRIX/جراش 3.kmz", "line", {"rank": ("attr_DestinationRank", int), "m": ("attr_Total_Length", float)}),
                (f"{NET}/COST MATRIX/جراش 1.kmz", "origin", {"n": ("attr_Name", str)}),
                (f"{NET}/COST MATRIX/جراش2.kmz", "dest", {})]},
@@ -154,13 +177,18 @@ VECTORS = [
      "parts": [("تحليل الهيدرولوجي/Exportالاحواض_Clip1_LayerToK.kmz", "basin", {"n": ("attr_الاسم", str)}),
                ("تحليل الهيدرولوجي/StreamT_Stream12_Clip1_Layer.kmz", "stream", {"order": ("attr_grid_code", int)}),
                ("تحليل الهيدرولوجي/المخطر_LayerToKML.kmz", "hazard", {})]},
+    {"id": "contour", "label": "خطوط الكنتور", "sub": "خطوط تساوي الارتفاع كل 110 م · محافظة سوهاج",
+     "legend": {"classes": [["#22d3ee", "110 م"], ["#60a5fa", "220 م"], ["#a78bfa", "330 م"], ["#e879f9", "440 م"],
+                            ["#fb7185", "550 م"], ["#ef4444", "660 م"]]},
+     # the KMZ also holds a stray piece of the governorate outline (EGY_adm1 ... PolygonToLine1), left out
+     "parts": [("تحليل الطبوغرافي/contour.kmz", "contour", {"e": ("attr_Contour", float)}, "كنتور", 0.0002)]},
 ]
 
 
 def build_vectors():
     out = []
     for v in VECTORS:
-        fs = [f for rel, kind, keep in v["parts"] for f in feats(rel, kind, keep)]
+        fs = [f for part in v["parts"] for f in feats(*part)]
         json.dump({"type": "FeatureCollection", "features": fs}, open(OUT / f"{v['id']}.geojson", "w", encoding="utf-8"),
                   ensure_ascii=False, separators=(",", ":"))
         entry = {k: x for k, x in v.items() if k != "parts"}

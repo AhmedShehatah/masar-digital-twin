@@ -554,12 +554,17 @@ export class CampusEngine {
     if (!this.isLoaded) return
     const added = this.ana.setVectors(all, on)
     const v = added.at(-1)
-    if (!v) return
+    if (v) this.frame(v.bounds)
+  }
+
+  /** pull the camera back to `bounds` when they reach outside the view */
+  frame(bounds: [[number, number], [number, number]]) {
+    if (!this.isLoaded) return
     const view = this.map.getBounds()
-    const [[w, s], [e, n]] = v.bounds
+    const [[w, s], [e, n]] = bounds
     if (view.contains([w, s]) && view.contains([e, n])) return
     this.stopOrbit()
-    this.map.fitBounds(v.bounds, { padding: { top: 90, bottom: 150, left: 40, right: 320 }, pitch: 45, bearing: this.map.getBearing(), duration: 1800, maxZoom: 16.5 })
+    this.map.fitBounds(bounds, { padding: { top: 90, bottom: 150, left: 40, right: 320 }, pitch: 45, bearing: this.map.getBearing(), duration: 1800, maxZoom: 16.5 })
   }
 
   resetNorth() { this.map.easeTo({ bearing: 0, pitch: 50, duration: 900 }) }
