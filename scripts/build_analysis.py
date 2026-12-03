@@ -119,6 +119,8 @@ SERVICES = {"1": ("gate", "البوابة 1"), "2": ("gate", "البوابة 2")
             "Location 1": ("mosque", "مسجد"), "Location 2": ("mosque", "مسجد"),
             "Location 3": ("cafe", "كافتيريا"), "Location 4": ("cafe", "كافتيريا"), "Location 5": ("cafe", "كافتيريا"),
             "Location 6": ("cafe", "كافتيريا"), "Location 7": ("cafe", "كافتيريا")}
+# the ArcGIS run found the 5 nearest buildings for each service; the study reports the nearest 3
+CLOSEST_TOP = 3
 
 
 def feats(rel, kind, keep, folder=None, tol=0.0):
@@ -135,6 +137,7 @@ def feats(rel, kind, keep, folder=None, tol=0.0):
             except ValueError: pass
         if "n" in p: p["n"] = NAMES.get(p["n"], p["n"])
         if kind == "incident": p["t"], p["n"] = SERVICES[p["n"]]
+        if kind == "route" and p.get("rank", 0) > CLOSEST_TOP: continue
         g = f["geometry"]
         if tol: g = mapping(shape(g).simplify(tol, preserve_topology=False))
         out.append({"type": "Feature", "properties": p, "geometry": rnd(g)})
@@ -157,7 +160,7 @@ VECTORS = [
      "legend": {"classes": [["#ffd27a", "حتى 10 م"], ["#f59e0b", "10 – 100 م"], ["#b45309", "100 – 350 م"]]},
      "parts": [(f"{NET}/service area/خدمه 2.kmz", "area", {"to": ("attr_ToBreak", float)}),
                (f"{NET}/service area/خدمه1.kmz", "facility", {"n": ("attr_Name", str)})]},
-    {"id": "closest", "label": "أقرب منشأة", "sub": "أقصر مسار من كل خدمة (بوابات · مساجد · كافتيريات) إلى أقرب 5 منشآت",
+    {"id": "closest", "label": "أقرب منشأة", "sub": f"أقصر مسار من كل خدمة (بوابات · مساجد · كافتيريات) إلى أقرب {CLOSEST_TOP} منشآت",
      "legend": {"classes": [["#f472b6", "بوابات"], ["#4ade80", "مساجد"], ["#fb923c", "كافتيريات"]]},
      "parts": [(f"{NET}/closet fasility/بوابه3.kmz", "route", {"rank": ("attr_FacilityRank", int), "m": ("attr_Total_Length", float)}),
                (f"{NET}/closet fasility/بوابه1.kmz", "facility", {"n": ("attr_Name", str)}),
