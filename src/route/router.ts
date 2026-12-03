@@ -6,6 +6,7 @@
  * so they can be drawn as dashed "walk" lines.
  */
 import type { Geometry } from 'geojson'
+import { dataUrl } from '../dataUrl'
 
 type LngLat = [number, number]
 interface Graph { nodes: LngLat[]; edges: [number, number, number, number, LngLat[]][] }
@@ -184,7 +185,7 @@ export class Router {
 
 let cached: Promise<Router> | null = null
 export function loadRouter() {
-  cached ??= fetch('/data/roads.json').then((r) => r.json()).then((g: Graph) => new Router(g))
+  cached ??= fetch(dataUrl('/data/roads.json')).then((r) => r.json()).then((g: Graph) => new Router(g))
   return cached
 }
 

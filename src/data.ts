@@ -1,4 +1,5 @@
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
+import { dataUrl } from './dataUrl'
 
 export const YEARS = [2006, 2011, 2016, 2021, 2026] as const
 export type Year = (typeof YEARS)[number]
@@ -72,7 +73,7 @@ export const YEAR_STORY: Record<Year, { title: string; line: string }> = {
 const cache = new Map<number, Promise<Campus>>()
 export function loadYear(y: number): Promise<Campus> {
   if (!cache.has(y)) {
-    cache.set(y, fetch(`/data/years/${y}.geojson`).then((r) => r.json()).then((fc: Campus) => rankLights(fc)))
+    cache.set(y, fetch(dataUrl(`/data/years/${y}.geojson`)).then((r) => r.json()).then((fc: Campus) => rankLights(fc)))
   }
   return cache.get(y)!
 }
@@ -105,7 +106,11 @@ export const ANALYSIS_OFF: AnalysisState = { raster: null, season: 'summer', opa
 
 let analysis: Promise<AnalysisIndex> | null = null
 export function loadAnalysis(): Promise<AnalysisIndex> {
-  analysis ??= fetch('/data/analysis/index.json').then((r) => r.json())
+  analysis ??= fetch(dataUrl('/data/analysis/index.json')).then((r) => r.json()).then((ix: AnalysisIndex) => {
+    for (const r of ix.rasters) for (const f of r.frames) f.url = dataUrl(f.url)
+    for (const v of ix.vectors) v.url = dataUrl(v.url)
+    return ix
+  })
   return analysis
 }
 
@@ -117,10 +122,10 @@ export function rasterFrame(l: RasterLayer, year: number, season: Season): Raste
 export const rasterYears = (l: RasterLayer) => [...new Set(l.frames.map((f) => f.year!))]
 
 export async function loadProfiles(): Promise<Profile[]> {
-  return fetch('/data/profiles.json').then((r) => r.json())
+  return fetch(dataUrl('/data/profiles.json')).then((r) => r.json())
 }
 export async function loadStats(): Promise<Stats> {
-  return fetch('/data/stats.json').then((r) => r.json())
+  return fetch(dataUrl('/data/stats.json')).then((r) => r.json())
 }
 
 export function norm(s: string | undefined) {

@@ -13,9 +13,10 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
-# campus data: refresh hourly, serve stale while updating
+# campus data: the app adds the build stamp (?v=) to every data URL, and a browser still checks
+# with the server before reusing a copy, so a deploy is seen on the next page load
 /data/*
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=0, must-revalidate
 
 /*
   X-Content-Type-Options: nosniff

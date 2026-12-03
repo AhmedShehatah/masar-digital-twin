@@ -1,5 +1,6 @@
 import type { Map as MLMap, LayerSpecification, RasterTileSource, SourceSpecification } from 'maplibre-gl'
 import type { Year } from '../data'
+import { dataUrl } from '../dataUrl'
 
 /** raster tone for one light mode */
 interface Tone { max: number; sat: number; con: number }
@@ -62,7 +63,7 @@ const TILES = {
   },
   // real 2006 imagery (15 m), drawn over satPast in 2006. Bounds match scripts/build_imagery_2006.py
   sat2006: {
-    image: { url: '/data/imagery/sat-2006.jpg', coordinates: [[31.60, 26.53], [31.74, 26.53], [31.74, 26.39], [31.60, 26.39]] },
+    image: { url: dataUrl('/data/imagery/sat-2006.jpg'), coordinates: [[31.60, 26.53], [31.74, 26.53], [31.74, 26.39], [31.60, 26.39]] },
     attribution: 'Imagery 2006: NASA/METI ASTER, USGS Landsat 5',
     night: SAT_NIGHT, day: SAT_DAY,
   },
